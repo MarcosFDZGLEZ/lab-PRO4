@@ -1,0 +1,84 @@
+name: lab-pulso
+
+# Laboratorio: temperatura media por camión y minuto con Kafka + Apicurio + Kafka Streams.
+# Versiones fijadas a propósito: NO cambiar a "latest" (rompe la preparación offline).
+
+x-entorno-python: &entorno-python
+  KAFKA_BOOTSTRAP: kafka:19092
+  APICURIO_URL: http://apicurio:8080
+  TOPIC_LECTURAS: lecturas-temperatura
+  TOPIC_MEDIAS: medias-temperatura
+
+services:
+  kafka:
+    image: apache/kafka:4.3.1
+    hostname: kafka
+    environment:
+      CLUSTER_ID: "5L6g3nShT-eMCtK--X86sw"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: CONTROLLER://:29093,PLAINTEXT://:19092,PLAINTEXT_HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:19092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Los topics los crea init_lab.py con 1 partición (ver GUIA_PONENTES.md)
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 15s
+
+  apicurio:
+    image: apicurio/apicurio-registry:3.1.7
+    # Almacenamiento en memoria: el esquema se vuelve a registrar en cada arranque (init).
+    ports:
+      - "8085:8080"   # API REST en http://localhost:8085/apis/registry/v3
+
+  init:
+    build: ./python
+    image: lab-pulso-python:1.0
+    command: ["python", "init_lab.py"]
+    environment:
+      <<: *entorno-python
+    volumes:
+      - ./python:/app
+      - ./esquemas:/esquemas:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+      apicurio:
+        condition: service_started
+    restart: "no"
+
+  streams:
+    build: ./streams-app
+    image: lab-pulso-streams:1.0
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+      VENTANA_SEGUNDOS: "60"
+      GRACIA_SEGUNDOS: "30"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  # Contenedor de herramientas Python. Con "up" solo imprime un mensaje y termina;
+  # se usa con:  docker compose run --rm tools python <script>.py ...
+  # (Sin "profiles" a propósito: algunas versiones de Docker Compose no admiten --profile.)
+  tools:
+    build: ./python
+    image: lab-pulso-python:1.0
+    command: ["python", "-c", "print('tools listo: usa docker compose run --rm tools python <script>.py')"]
+    restart: "no"
+    environment:
+      <<: *entorno-python
+    volumes:
+      - ./python:/app
+      - ./esquemas:/esquemas:ro

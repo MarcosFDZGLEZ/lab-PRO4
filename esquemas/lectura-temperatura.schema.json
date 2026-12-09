@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LecturaTemperatura",
+  "description": "Lectura de temperatura de la caja refrigerada de un camión (Pulso 1.1).",
+  "type": "object",
+  "properties": {
+    "camion_id": {
+      "type": "string",
+      "pattern": "^CAM-[0-9]{3}$"
+    },
+    "temperatura": {
+      "type": "number",
+      "minimum": -40,
+      "maximum": 40
+    },
+    "fecha_hora": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  },
+  "required": ["camion_id", "temperatura", "fecha_hora"],
+  "additionalProperties": false
+}
